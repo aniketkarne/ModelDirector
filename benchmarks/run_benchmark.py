@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import math
 import os
 import statistics
 import sys
@@ -105,7 +106,7 @@ class TaskResult:
     selected_model: str
     selected_cost_usd: float           # the actual per-prompt USD estimate
     baseline_cost_usd: float            # the baseline's per-prompt USD estimate
-    savings: float                       # 0.0 - 1.0
+    savings: float                       # (baseline - chosen) / baseline; negative when the pick cost more
     overall_scores: dict[str, int]
     selector_latency_s: float
     reason: str
@@ -119,7 +120,7 @@ class BenchmarkReport:
     selector_backend: str
     selector_model: str
     baseline_model: str
-    baseline_cost_usd: float
+    baseline_input_rate_usd_per_1m: float   # the baseline's per-1M-token input rate
     tasks: list[TaskResult] = field(default_factory=list)
     errors: list[dict] = field(default_factory=list)
 
@@ -158,16 +159,18 @@ def run_benchmark(
             f"baseline model '{baseline_id}' not in config. "
             f"Available: {list(profiles_by_id)}"
         )
-    # Baseline cost = the highest-cost model in the candidate set. This
+    # Baseline rate = the highest-cost model in the candidate set. This
     # represents the naive "always use the most expensive model" behaviour.
+    # Per-prompt costs are compared against this model's own per-prompt
+    # estimate below - never against this per-1M-token rate.
     highest = max(profiles_by_id.values(), key=lambda p: p.cost.input)
-    baseline_cost = float(highest.cost.input)
+    baseline_rate = float(highest.cost.input)
     baseline_id_resolved = highest.id
     if baseline_id_resolved != baseline_id:
         print(
             f"  Note: requested baseline '{baseline_id}' overridden by "
             f"highest-cost model '{baseline_id_resolved}' "
-            f"(${baseline_cost:.2f}/1M input)."
+            f"(${baseline_rate:.2f}/1M input)."
         )
 
     if cfg.selector.backend == "laya":
@@ -181,7 +184,7 @@ def run_benchmark(
         selector_backend=cfg.selector.backend,
         selector_model=selector_model_str,
         baseline_model=baseline_id_resolved,
-        baseline_cost_usd=baseline_cost,
+        baseline_input_rate_usd_per_1m=baseline_rate,
     )
 
     for i, (category, prompt) in enumerate(TASKS, start=1):
@@ -196,9 +199,13 @@ def run_benchmark(
             continue
         elapsed = time.perf_counter() - t0
 
-        # Use the per-prompt USD estimate produced by the engine.
+        # Use the per-prompt USD estimates produced by the engine - both sides
+        # of the comparison are per-prompt USD for this exact prompt. Comparing
+        # against the baseline's per-1M-token rate here once reported ~100%
+        # "savings" for every task regardless of the pick.
         chosen_cost = float(result.estimated_cost_usd.get(result.selected_model, 0.0))
-        savings = (baseline_cost - chosen_cost) / baseline_cost if baseline_cost else 0.0
+        baseline_prompt_cost = float(result.estimated_cost_usd.get(baseline_id_resolved, 0.0))
+        savings = _savings_vs_baseline(chosen_cost=chosen_cost, baseline_cost=baseline_prompt_cost)
 
         report.tasks.append(
             TaskResult(
@@ -206,7 +213,7 @@ def run_benchmark(
                 prompt=prompt,
                 selected_model=result.selected_model,
                 selected_cost_usd=chosen_cost,
-                baseline_cost_usd=baseline_cost,
+                baseline_cost_usd=baseline_prompt_cost,
                 savings=savings,
                 overall_scores={k: v.overall for k, v in result.scores.items()},
                 selector_latency_s=elapsed,
@@ -220,6 +227,27 @@ def run_benchmark(
 
 
 # --- Reporting ---------------------------------------------------------------
+
+
+def _savings_vs_baseline(*, chosen_cost: float, baseline_cost: float) -> float:
+    """Fraction of the baseline's per-prompt cost saved by the pick.
+
+    Both arguments are per-prompt USD estimates for the same prompt. Returns
+    0.0 when the baseline is free; negative when the pick costs more than the
+    baseline (unbounded below - a pick at 4x the baseline returns -3.0).
+    """
+    if baseline_cost <= 0:
+        return 0.0
+    return (baseline_cost - chosen_cost) / baseline_cost
+
+
+def _p95(values: list[float]) -> float:
+    """Nearest-rank 95th percentile: the smallest value at or above the 95% mark."""
+    if not values:
+        raise ValueError("_p95() requires at least one value")
+    ordered = sorted(values)
+    rank = max(1, math.ceil(0.95 * len(ordered)))
+    return ordered[rank - 1]
 
 
 def _pct(n: float) -> str:
@@ -251,7 +279,7 @@ def render_report(report: BenchmarkReport) -> str:
     total_savings = sum(t.savings for t in report.tasks) / len(report.tasks)
     latency = [t.selector_latency_s for t in report.tasks]
     p50 = statistics.median(latency)
-    p95 = sorted(latency)[int(0.95 * len(latency)) - 1]
+    p95 = _p95(latency)
 
     lines = []
     lines.append("")
@@ -263,7 +291,7 @@ def render_report(report: BenchmarkReport) -> str:
     lines.append(f"  Selector backend       : {report.selector_backend}")
     lines.append(f"  Selector model         : {report.selector_model}")
     lines.append(f"  Baseline (always)      : {report.baseline_model} "
-                 f"({_usd(report.baseline_cost_usd)}/1M input)")
+                 f"({_usd(report.baseline_input_rate_usd_per_1m)}/1M input)")
     lines.append(f"  Tasks run              : {len(report.tasks)} / {len(TASKS)}")
     if report.errors:
         lines.append(f"  Errors                 : {len(report.errors)}")

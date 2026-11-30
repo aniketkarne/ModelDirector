@@ -111,7 +111,7 @@ def _wants_router(selector: SelectorConfig) -> bool:
     # Heuristic: if the user has chosen the ``multilingual`` shortcut we
     # *could* use a router with english+multilingual, but the simpler path
     # is just to load the checkpoint they named. So: only use the Router
-    # when ``LAYA_ROUTER=1`` is exported.
+    # when ``MODELDIRECTOR_LAYA_ROUTER=1`` is exported.
     return os.environ.get("MODELDIRECTOR_LAYA_ROUTER") == "1"
 
 

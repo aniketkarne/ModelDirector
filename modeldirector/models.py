@@ -87,7 +87,13 @@ class SelectionResult(BaseModel):
         """Return the cost saved if we used `self.selected_model` instead of `baseline_model_id`.
 
         Both models are looked up in `models` (a list of dicts with `id` and `cost`).
-        Returns a fraction between -1.0 and 1.0 (positive = saved, negative = cost more).
+        Costs are the averaged input+output rate (`_cost_to_float`), so this is a
+        rate comparison - for a per-prompt USD comparison use
+        `estimated_cost_usd` instead.
+
+        Returns `(baseline_cost - chosen_cost) / baseline_cost`: positive =
+        saved, negative = cost more. Not clamped - a model at 3x the baseline
+        cost returns -2.0. Returns 0.0 when the baseline is free.
         """
         baseline_cost = None
         chosen_cost = None
