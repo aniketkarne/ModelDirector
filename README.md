@@ -111,7 +111,7 @@ pip install "modeldirector[all]"
 Or from this repo:
 
 ```bash
-git clone https://github.com/aniketkarne-com/ModelDirector
+git clone https://github.com/aniketkarne/ModelDirector
 cd ModelDirector
 uv sync --all-extras
 ```
@@ -132,7 +132,7 @@ uv sync --all-extras
     ```yaml
     selector:
       provider: openrouter
-      model: anthropic/claude-3.5-haiku  # small, fast, JSON-reliable
+      model: openai/gpt-4o-mini   # small, fast, JSON-reliable
       temperature: 0.0
 
     policy:
@@ -362,7 +362,7 @@ $ pytest tests/ -q -m "not integration"
 
 Includes:
 
-- **43 unit tests** for the policy engine, config loader, cost estimator,
+- **47 unit tests** for the policy engine, config loader, cost estimator,
   and selector (no network) — `pytest tests/`
 - **4 integration tests** that hit OpenRouter with a real selector LLM —
   `pytest tests/test_integration.py` (skipped automatically if
@@ -406,7 +406,8 @@ Re-render below for the backend that produced it.
 
 ### LLM backend
 
-> Captured 2026-06-07 with `selector: anthropic/claude-3.5-haiku` and a
+> Captured 2026-06-07 with `selector: openai/gpt-4o-mini` (cross-vendor —
+> Anthropic-heavy candidate set) and a
 > 3-model candidate set (`gpt5mini = gpt-4o-mini`,
 > `sonnet = claude-3.5-sonnet`, `opus = claude-opus-4`) with real
 > per-1M-token USD costs. 30 tasks, 8 categories.
@@ -575,7 +576,7 @@ MIT. See [LICENSE](LICENSE).
 ## Contributing
 
 PRs welcome. Bug reports and feature requests go in
-[GitHub Issues](https://github.com/aniketkarne-com/ModelDirector/issues).
+[GitHub Issues](https://github.com/aniketkarne/ModelDirector/issues).
 
 For substantial changes, open an issue first to discuss the design — this
 project prizes a small, stable API surface.
